@@ -327,8 +327,11 @@ function updateUI(result, inputText) {
     els.reasons.appendChild(li);
   }
   if ((result.suggestions || []).length) {
+    // Model output is untrusted (the claim and the web pages it read can steer it): text only, never HTML.
     const li = document.createElement('li');
-    li.innerHTML = `<strong>Suggestions:</strong> ${(result.suggestions || []).join(' • ')}`;
+    const label = document.createElement('strong');
+    label.textContent = 'Suggestions:';
+    li.append(label, ' ' + result.suggestions.map(String).join(' • '));
     els.reasons.appendChild(li);
   }
 
@@ -336,10 +339,22 @@ function updateUI(result, inputText) {
   els.evidence.innerHTML = '';
   for (const ev of result.evidence || []) {
     const li = document.createElement('li');
-    const stanceClass = ev.stance === 'supports' ? 'supports' : ev.stance === 'refutes' ? 'refutes' : 'unclear';
-    li.innerHTML = `<a href="${ev.url}" target="_blank" rel="noreferrer">${escapeHtml(ev.title)}</a>
-      <span class="badge ${stanceClass}">${ev.stance}</span>
-      <div style="color: var(--muted); font-size: 12px; margin-top: 4px;">${escapeHtml(ev.snippet)}</div>`;
+    const stance = ev.stance === 'supports' || ev.stance === 'refutes' ? ev.stance : 'unclear';
+    const url = safeHttpUrl(ev.url);
+    const title = document.createElement(url ? 'a' : 'span');
+    title.textContent = ev.title || ev.url || 'Source';
+    if (url) {
+      title.href = url;
+      title.target = '_blank';
+      title.rel = 'noopener noreferrer';
+    }
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + stance;
+    badge.textContent = stance;
+    const snippet = document.createElement('div');
+    snippet.style.cssText = 'color: var(--muted); font-size: 12px; margin-top: 4px;';
+    snippet.textContent = ev.snippet || '';
+    li.append(title, ' ', badge, snippet);
     els.evidence.appendChild(li);
   }
 
@@ -507,9 +522,16 @@ function init() {
 init();
 
 // Utilities
-function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[s]));
+// Only http(s) links from the model are clickable; javascript:, data: and anything unparsable are dropped.
+function safeHttpUrl(value) {
+  try {
+    const u = new URL(String(value));
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch (_) {
+    return null;
+  }
 }
+
 
 // Model utilities and detection
 function setModelOptions(modelIds, current) {
